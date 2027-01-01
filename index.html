@@ -45,11 +45,13 @@ details>*+*{margin-top:8px}
 </details>
 
 <details id="recipe"><summary>Rezept (Gesamtmenge und Stück)</summary>
+<div class="mut">Gespeicherte Rezepte</div>
+<ul id="saved"></ul>
 <ul id="ings"></ul>
 <div id="rsum"></div>
 <input id="rname" placeholder="Name des Rezepts, z. B. Kekse">
 <div class="row"><input id="pieces" inputmode="decimal" placeholder="Stück gesamt"><input id="eaten" inputmode="decimal" placeholder="davon gegessen"></div>
-<div class="row"><button class="p" id="radd">Gegessene Stück eintragen</button><button id="rclear">Rezept leeren</button></div>
+<div class="row"><button class="p" id="radd">Gegessene Stück eintragen</button><button id="rsave">Speichern</button><button id="rclear">Leeren</button></div>
 <div class="mut" id="rmsg"></div>
 </details>
 
@@ -100,7 +102,17 @@ function render(){
     const li=el('li');li.append(el('span',d.toLocaleDateString('de-AT',{weekday:'short',day:'numeric',month:'numeric'})),el('b',Math.round(sum(live(iso(d)),'k'))+' kcal'));return li;
   }));
 }
-function persist(){save('diary',items);render();sync()}
+function persist(){save('diary',items);render();renderSaved();sync()}
+const recipes=()=>Object.values(items).filter(x=>x.recipe&&!x.deleted);
+function renderSaved(){
+  $('saved').replaceChildren(...recipes().sort((a,b)=>a.name.localeCompare(b.name)).map(x=>{
+    const li=el('li'),use=el('button','Laden'),del=el('button','✕');del.setAttribute('aria-label','Rezept löschen');
+    li.append(el('span',`${x.name} (${x.pieces} Stk)`),use,del);
+    use.onclick=()=>{rec={name:x.name,pieces:x.pieces,list:x.list.map(z=>({...z}))};$('rname').value=rec.name;$('pieces').value=rec.pieces;$('eaten').value='';$('rmsg').textContent='';renderRecipe()};
+    del.onclick=()=>{if(confirm(`Rezept „${x.name}“ löschen?`)){x.deleted=true;x.updated=Date.now();persist()}};
+    return li;
+  }));
+}
 
 function pick(p){
   $('name').value=p.name;for(const key of ['k','e','c','f'])$(key).value=p[key];
@@ -117,7 +129,7 @@ const fields='product_name,brands,nutriments';
 
 async function search(){
   const q=$('q').value.trim();if(!q)return;
-  const own=new Map(Object.values(items).filter(x=>x.name.toLowerCase().includes(q.toLowerCase())).map(x=>[x.name,x]));
+  const own=new Map(Object.values(items).filter(x=>!x.recipe&&x.name.toLowerCase().includes(q.toLowerCase())).map(x=>[x.name,x]));
   show([...own.values()].slice(0,5));$('msg').textContent='Suche läuft …';
   try{
     const r=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}`);
@@ -180,6 +192,13 @@ $('radd').onclick=()=>{
   items[id]={id,day:$('day').value,meal:$('meal').value,name:rec.name.trim()||'Rezept',qty:`${m} von ${n} Stk`,g:total*m/n,k:per('k'),e:per('e'),c:per('c'),f:per('f'),updated:Date.now()};
   $('eaten').value='';$('rmsg').textContent='Eingetragen bei '+$('meal').value+'.';persist();
 };
+$('rsave').onclick=()=>{
+  const name=rec.name.trim();
+  if(!name||!rec.list.length||num(rec.pieces)<=0){$('rmsg').textContent='Bitte Zutaten, Name und Stück gesamt eintragen.';return}
+  const old=recipes().find(x=>x.name===name),id=old?old.id:'r'+Date.now().toString(36);
+  items[id]={id,recipe:true,name,pieces:rec.pieces,list:rec.list.map(z=>({...z})),updated:Date.now()};
+  $('rmsg').textContent=old?'Rezept aktualisiert.':'Rezept gespeichert.';persist();
+};
 $('rclear').onclick=()=>{rec={name:'',pieces:'',list:[]};$('rname').value=$('pieces').value=$('eaten').value=$('rmsg').textContent='';renderRecipe()};
 $('rname').value=rec.name;$('pieces').value=rec.pieces;
 
@@ -198,7 +217,7 @@ async function sync(){
     for(const [id,x] of Object.entries(remote))if(!items[id]||x.updated>items[id].updated)items[id]=x;
     const up=Object.values(items).filter(x=>!remote[x.id]||x.updated>remote[x.id].updated).map(x=>({id:x.id,data:x}));
     if(up.length){const {error}=await sb.from('diary').upsert(up,{onConflict:'user_id,id'});if(error)throw error}
-    save('diary',items);render();
+    save('diary',items);render();renderSaved();
     $('sync').textContent='Synchronisiert um '+new Date().toLocaleTimeString('de-AT');
   }catch(err){$('sync').textContent='Sync fehlgeschlagen: '+(err.message||'keine Verbindung')}
 }
@@ -222,7 +241,7 @@ $('exp').onclick=()=>{
 $('imp').onchange=async ev=>{
   try{
     for(const x of Object.values(JSON.parse(await ev.target.files[0].text())))
-      if(x.id&&x.name&&x.day&&(!items[x.id]||x.updated>items[x.id].updated))items[x.id]=x;
+      if(x.id&&x.name&&(x.day||x.recipe)&&(!items[x.id]||x.updated>items[x.id].updated))items[x.id]=x;
     persist();
   }catch{alert('Die Datei konnte nicht gelesen werden.')}
 };
@@ -233,7 +252,7 @@ $('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 $('day').value=iso(new Date());
 const cfg=load('cfg',null);if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
-render();renderRecipe();connect();sync();
+render();renderSaved();renderRecipe();connect();sync();
 </script>
 </body>
 </html>
