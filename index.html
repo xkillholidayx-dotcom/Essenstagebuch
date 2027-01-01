@@ -48,6 +48,8 @@ summary{font-weight:700;padding:15px 0;cursor:pointer}
 
 <details open><summary>Essen hinzufügen</summary>
 <div class="row"><input id="q" placeholder="Lebensmittel suchen" enterkeyhint="search"><button class="p" id="go">Suchen</button><button id="scan">Scannen</button></div>
+<button id="shot" class="p" style="width:100%">📷 Foto schätzen lassen</button>
+<input type="file" id="photo" accept="image/*" hidden>
 <div id="reader"></div>
 <div class="mut" id="msg"></div>
 <ul id="results"></ul>
@@ -70,6 +72,11 @@ summary{font-weight:700;padding:15px 0;cursor:pointer}
 </details>
 
 <details><summary>Letzte 7 Tage</summary><ul id="week"></ul></details>
+
+<details id="ai"><summary>Foto-Schätzung (API-Key)</summary>
+<input id="apikey" type="password" placeholder="Anthropic API-Key" autocomplete="off">
+<div class="mut">Der Key bleibt auf diesem Handy. Fotos werden zur Schätzung an Anthropic geschickt.</div>
+</details>
 
 <details><summary>Sicherung und Sync</summary>
 <div class="row"><button id="exp">Exportieren</button><label class="mut">Importieren <input type="file" id="imp" accept=".json"></label></div>
@@ -170,6 +177,35 @@ $('scan').onclick=async()=>{
     scanner=new Html5Qrcode('reader');
     await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:150}},code=>{if(!scanner)return;stopScan();barcode(code)});
   }catch{scanner=null;$('msg').textContent='Kamera nicht verfügbar. Bitte den Kamerazugriff erlauben.'}
+};
+
+$('apikey').value=load('apikey','');
+$('apikey').onchange=()=>save('apikey',$('apikey').value.trim());
+$('shot').onclick=()=>{
+  if(!$('apikey').value.trim()){$('ai').open=true;$('apikey').focus();$('msg').textContent='Bitte zuerst den API-Key eintragen.';return}
+  $('photo').click();
+};
+async function shrink(file){
+  const img=new Image();img.src=URL.createObjectURL(file);await img.decode();
+  const z=Math.min(1,1024/Math.max(img.width,img.height)),cv=document.createElement('canvas');
+  cv.width=Math.round(img.width*z);cv.height=Math.round(img.height*z);
+  cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(img.src);
+  return cv.toDataURL('image/jpeg',.8).split(',')[1];
+}
+$('photo').onchange=async ev=>{
+  const file=ev.target.files[0];ev.target.value='';if(!file)return;
+  $('shot').disabled=true;$('msg').textContent='Foto wird analysiert …';
+  try{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':$('apikey').value.trim(),'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:4000,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:await shrink(file)}},{type:'text',text:'Schätze das Essen auf dem Foto. Antworte nur mit JSON: {"name":"kurzer deutscher Name","g":geschätzte Gesamtmenge in Gramm,"k":kcal pro 100 g,"e":Eiweiß pro 100 g,"c":Kohlenhydrate pro 100 g,"f":Fett pro 100 g}. Ist kein Essen zu sehen: {"name":""}'}]}]})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error?.message||'Fehler '+r.status);
+    const text=j.content.filter(x=>x.type==='text').map(x=>x.text).join('');
+    const p=JSON.parse(text.match(/\{[\s\S]*\}/)[0]);
+    if(!p.name){$('msg').textContent='Kein Essen erkannt.';return}
+    pick(p);$('g').value=p.g;
+    $('msg').textContent='Schätzung übernommen. Bitte Menge und Werte prüfen, dann eintragen.';
+  }catch(err){$('msg').textContent='Schätzung fehlgeschlagen: '+err.message}
+  finally{$('shot').disabled=false}
 };
 
 $('add').onclick=()=>{
