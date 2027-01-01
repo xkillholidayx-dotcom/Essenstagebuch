@@ -41,6 +41,16 @@ details>*+*{margin-top:8px}
 <input id="name" placeholder="Name">
 <div class="row"><input id="k" inputmode="decimal" placeholder="kcal"><input id="e" inputmode="decimal" placeholder="Eiweiß"><input id="c" inputmode="decimal" placeholder="Kohlenh."><input id="f" inputmode="decimal" placeholder="Fett"></div>
 <div class="row"><input id="g" inputmode="decimal" placeholder="Menge in g/ml"><select id="meal"><option>Frühstück</option><option>Mittagessen</option><option>Abendessen</option><option>Snacks</option></select><button class="p" id="add">Eintragen</button></div>
+<button id="ing">Als Rezeptzutat hinzufügen</button>
+</details>
+
+<details id="recipe"><summary>Rezept (Gesamtmenge und Stück)</summary>
+<ul id="ings"></ul>
+<div id="rsum"></div>
+<input id="rname" placeholder="Name des Rezepts, z. B. Kekse">
+<div class="row"><input id="pieces" inputmode="decimal" placeholder="Stück gesamt"><input id="eaten" inputmode="decimal" placeholder="davon gegessen"></div>
+<div class="row"><button class="p" id="radd">Gegessene Stück eintragen</button><button id="rclear">Rezept leeren</button></div>
+<div class="mut" id="rmsg"></div>
 </details>
 
 <details><summary>Letzte 7 Tage</summary><ul id="week"></ul></details>
@@ -79,7 +89,7 @@ function render(){
     const ul=el('ul');
     for(const x of m){
       const li=el('li'),del=el('button','✕');del.setAttribute('aria-label','Löschen');
-      li.append(el('span',`${x.name}, ${x.g} g`),el('b',Math.round(x.k*x.g/100)),del);
+      li.append(el('span',`${x.name}, ${x.qty||x.g+' g'}`),el('b',Math.round(x.k*x.g/100)),del);
       del.onclick=()=>{x.deleted=true;x.updated=Date.now();persist()};
       ul.append(li);
     }
@@ -143,6 +153,36 @@ $('add').onclick=()=>{
   show([]);$('msg').textContent='';persist();
 };
 
+let rec=load('recipe',{name:'',pieces:'',list:[]});
+function renderRecipe(){
+  save('recipe',rec);
+  $('ings').replaceChildren(...rec.list.map((x,i)=>{
+    const li=el('li'),del=el('button','✕');del.setAttribute('aria-label','Zutat löschen');
+    li.append(el('span',`${x.name}, ${x.g} g`),el('b',Math.round(x.k*x.g/100)),del);
+    del.onclick=()=>{rec.list.splice(i,1);renderRecipe()};return li;
+  }));
+  const g=rec.list.reduce((s,x)=>s+x.g,0),k=sum(rec.list,'k'),n=num(rec.pieces);
+  $('rsum').textContent=rec.list.length?`Gesamt: ${Math.round(g)} g, ${Math.round(k)} kcal`+(n>0?`. Pro Stück: ${Math.round(g/n)} g, ${Math.round(k/n)} kcal`:''):'Noch keine Zutaten.';
+}
+$('ing').onclick=()=>{
+  const name=$('name').value.trim(),g=num($('g').value);
+  if(!name||g<=0){$('msg').textContent='Bitte Name und Menge eintragen.';return}
+  rec.list.push({name,g,k:num($('k').value),e:num($('e').value),c:num($('c').value),f:num($('f').value)});
+  for(const key of ['name','k','e','c','f','g','q'])$(key).value='';
+  show([]);$('msg').textContent=name+' zum Rezept hinzugefügt.';$('recipe').open=true;renderRecipe();
+};
+$('rname').oninput=$('pieces').oninput=()=>{rec.name=$('rname').value;rec.pieces=$('pieces').value;renderRecipe()};
+$('radd').onclick=()=>{
+  const n=num($('pieces').value),m=num($('eaten').value),total=rec.list.reduce((s,x)=>s+x.g,0);
+  if(!total||n<=0||m<=0){$('rmsg').textContent='Bitte Zutaten, Stück gesamt und gegessene Stück eintragen.';return}
+  const per=key=>Math.round(sum(rec.list,key)/total*1000)/10;
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  items[id]={id,day:$('day').value,meal:$('meal').value,name:rec.name.trim()||'Rezept',qty:`${m} von ${n} Stk`,g:total*m/n,k:per('k'),e:per('e'),c:per('c'),f:per('f'),updated:Date.now()};
+  $('eaten').value='';$('rmsg').textContent='Eingetragen bei '+$('meal').value+'.';persist();
+};
+$('rclear').onclick=()=>{rec={name:'',pieces:'',list:[]};$('rname').value=$('pieces').value=$('eaten').value=$('rmsg').textContent='';renderRecipe()};
+$('rname').value=rec.name;$('pieces').value=rec.pieces;
+
 async function sync(){
   if(!sb)return;
   try{
@@ -193,7 +233,7 @@ $('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 $('day').value=iso(new Date());
 const cfg=load('cfg',null);if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
-render();connect();sync();
+render();renderRecipe();connect();sync();
 </script>
 </body>
 </html>
