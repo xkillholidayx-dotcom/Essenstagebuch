@@ -29,7 +29,7 @@ details>*+*{margin-top:8px}
 </head>
 <body>
 <header><button id="prev" aria-label="Vortag">‹</button><input type="date" id="day"><button id="next" aria-label="Nächster Tag">›</button></header>
-<div class="total" id="kcal"></div><div class="mut" id="macros"></div>
+<div class="total" id="kcal"></div><div class="mut" id="macros"></div><div id="goal"></div>
 <div id="list"></div>
 
 <details open><summary>Essen hinzufügen</summary>
@@ -84,6 +84,8 @@ function render(){
   const all=live($('day').value);
   $('kcal').textContent=Math.round(sum(all,'k'))+' kcal';
   $('macros').textContent=`Eiweiß ${Math.round(sum(all,'e'))} g, Kohlenhydrate ${Math.round(sum(all,'c'))} g, Fett ${Math.round(sum(all,'f'))} g`;
+  const ziel=1500,ist=Math.round(sum(all,'k'));
+  $('goal').textContent=!all.length?`Tagesziel: höchstens ${ziel} kcal`:ist<=ziel?`😄 Im Ziel, noch ${ziel-ist} kcal übrig`:`😢 Tagesziel um ${ist-ziel} kcal überschritten`;
   $('list').replaceChildren();
   for(const meal of [...$('meal').options].map(o=>o.value)){
     const m=all.filter(x=>x.meal===meal);if(!m.length)continue;
