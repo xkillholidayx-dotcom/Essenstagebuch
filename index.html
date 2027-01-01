@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Essenstagebuch</title>
+<style>
+:root{color-scheme:light;--bg:#eef2ec;--card:#fff;--ink:#17261c;--mut:#5d6d62;--line:#d3ddd3;--acc:#1f6b45;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a14;--card:#18251d;--ink:#e8f0e9;--mut:#9db0a2;--line:#2c3d32;--acc:#7fd0a2;--on:#0d2417}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:560px;padding:calc(12px + env(safe-area-inset-top)) 14px 40px;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+header,.row{display:flex;gap:8px;align-items:center}
+header input{flex:1;text-align:center}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+input,select{width:100%}
+button{cursor:pointer}
+button.p{background:var(--acc);color:var(--on);border-color:var(--acc);white-space:nowrap}
+.total{font-size:3rem;font-weight:700;margin:16px 0 0;color:var(--acc)}
+.mut{color:var(--mut);font-size:.9rem}
+h2{font-size:1rem;margin:20px 0 4px;display:flex;justify-content:space-between}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+li span{flex:1;overflow-wrap:anywhere}
+details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details>*+*{margin-top:8px}
+#reader{margin-top:8px}
+</style>
+</head>
+<body>
+<header><button id="prev" aria-label="Vortag">‹</button><input type="date" id="day"><button id="next" aria-label="Nächster Tag">›</button></header>
+<div class="total" id="kcal"></div><div class="mut" id="macros"></div>
+<div id="list"></div>
+
+<details open><summary>Essen hinzufügen</summary>
+<div class="row"><input id="q" placeholder="Lebensmittel suchen" enterkeyhint="search"><button class="p" id="go">Suchen</button><button id="scan">Scannen</button></div>
+<div id="reader"></div>
+<div class="mut" id="msg"></div>
+<ul id="results"></ul>
+<div class="mut">Ausgewählt oder selbst eintragen (Werte pro 100 g):</div>
+<input id="name" placeholder="Name">
+<div class="row"><input id="k" inputmode="decimal" placeholder="kcal"><input id="e" inputmode="decimal" placeholder="Eiweiß"><input id="c" inputmode="decimal" placeholder="Kohlenh."><input id="f" inputmode="decimal" placeholder="Fett"></div>
+<div class="row"><input id="g" inputmode="decimal" placeholder="Menge in g/ml"><select id="meal"><option>Frühstück</option><option>Mittagessen</option><option>Abendessen</option><option>Snacks</option></select><button class="p" id="add">Eintragen</button></div>
+</details>
+
+<details><summary>Letzte 7 Tage</summary><ul id="week"></ul></details>
+
+<details><summary>Sicherung und Sync</summary>
+<div class="row"><button id="exp">Exportieren</button><label class="mut">Importieren <input type="file" id="imp" accept=".json"></label></div>
+<input id="url" placeholder="Supabase Project URL" autocapitalize="off">
+<input id="key" placeholder="Supabase anon / publishable key" autocapitalize="off">
+<input id="mail" type="email" placeholder="E-Mail">
+<input id="pw" type="password" placeholder="Passwort">
+<div class="row"><button class="p" id="login">Anmelden und syncen</button><button id="logout">Abmelden</button></div>
+<div class="mut" id="sync">Sync nicht eingerichtet.</div>
+</details>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('Speichern fehlgeschlagen. Bitte exportieren.')}};
+let items=load('diary',{}),sb=null,scanner=null;
+const iso=d=>new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const num=v=>parseFloat(String(v).replace(',','.'))||0;
+const el=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x};
+const live=day=>Object.values(items).filter(x=>!x.deleted&&x.day===day);
+const sum=(list,key)=>list.reduce((s,x)=>s+x[key]*x.g/100,0);
+
+function render(){
+  const all=live($('day').value);
+  $('kcal').textContent=Math.round(sum(all,'k'))+' kcal';
+  $('macros').textContent=`Eiweiß ${Math.round(sum(all,'e'))} g, Kohlenhydrate ${Math.round(sum(all,'c'))} g, Fett ${Math.round(sum(all,'f'))} g`;
+  $('list').replaceChildren();
+  for(const meal of [...$('meal').options].map(o=>o.value)){
+    const m=all.filter(x=>x.meal===meal);if(!m.length)continue;
+    const h=el('h2',meal);h.append(el('span',Math.round(sum(m,'k'))+' kcal'));
+    const ul=el('ul');
+    for(const x of m){
+      const li=el('li'),del=el('button','✕');del.setAttribute('aria-label','Löschen');
+      li.append(el('span',`${x.name}, ${x.g} g`),el('b',Math.round(x.k*x.g/100)),del);
+      del.onclick=()=>{x.deleted=true;x.updated=Date.now();persist()};
+      ul.append(li);
+    }
+    $('list').append(h,ul);
+  }
+  $('week').replaceChildren(...[0,1,2,3,4,5,6].map(i=>{
+    const d=new Date($('day').value+'T12:00');d.setDate(d.getDate()-i);
+    const li=el('li');li.append(el('span',d.toLocaleDateString('de-AT',{weekday:'short',day:'numeric',month:'numeric'})),el('b',Math.round(sum(live(iso(d)),'k'))+' kcal'));return li;
+  }));
+}
+function persist(){save('diary',items);render();sync()}
+
+function pick(p){
+  $('name').value=p.name;for(const key of ['k','e','c','f'])$(key).value=p[key];
+  $('g').focus();
+}
+function show(list){
+  $('results').replaceChildren(...list.map(p=>{
+    const li=el('li'),b=el('button','Wählen');
+    li.append(el('span',`${p.name} (${p.k} kcal/100 g)`),b);b.onclick=()=>pick(p);return li;
+  }));
+}
+const toFood=p=>{const n=p.nutriments||{},r=v=>Math.round((+v||0)*10)/10;return{name:[p.product_name,p.brands].filter(Boolean).join(', '),k:Math.round(n['energy-kcal_100g']||0),e:r(n.proteins_100g),c:r(n.carbohydrates_100g),f:r(n.fat_100g)}};
+const fields='product_name,brands,nutriments';
+
+async function search(){
+  const q=$('q').value.trim();if(!q)return;
+  const own=new Map(Object.values(items).filter(x=>x.name.toLowerCase().includes(q.toLowerCase())).map(x=>[x.name,x]));
+  show([...own.values()].slice(0,5));$('msg').textContent='Suche läuft …';
+  try{
+    const r=await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}`);
+    if(!r.ok)throw 0;
+    const found=(await r.json()).products.map(toFood).filter(p=>p.name&&p.k);
+    show([...own.values()].slice(0,5).concat(found));
+    $('msg').textContent=found.length?'':'Nichts gefunden. Anderen Begriff probieren oder selbst eintragen.';
+  }catch{$('msg').textContent='Open Food Facts ist gerade nicht erreichbar. Bitte in einer Minute erneut versuchen.'}
+}
+async function barcode(code){
+  $('msg').textContent='Barcode '+code+' wird gesucht …';
+  try{
+    const j=await(await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`)).json();
+    if(!j.product)throw 0;
+    const p=toFood(j.product);pick(p);$('msg').textContent=p.k?'':'Keine Kalorienangabe vorhanden, bitte ergänzen.';
+  }catch{$('msg').textContent='Produkt nicht gefunden. Bitte selbst eintragen.'}
+}
+async function stopScan(){const s=scanner;scanner=null;if(s){try{await s.stop();s.clear()}catch{}}}
+$('scan').onclick=async()=>{
+  if(scanner)return stopScan();
+  try{
+    scanner=new Html5Qrcode('reader');
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:150}},code=>{if(!scanner)return;stopScan();barcode(code)});
+  }catch{scanner=null;$('msg').textContent='Kamera nicht verfügbar. Bitte den Kamerazugriff erlauben.'}
+};
+
+$('add').onclick=()=>{
+  const name=$('name').value.trim(),g=num($('g').value);
+  if(!name||g<=0){$('msg').textContent='Bitte Name und Menge eintragen.';return}
+  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  items[id]={id,day:$('day').value,meal:$('meal').value,name,g,k:num($('k').value),e:num($('e').value),c:num($('c').value),f:num($('f').value),updated:Date.now()};
+  for(const key of ['name','k','e','c','f','g','q'])$(key).value='';
+  show([]);$('msg').textContent='';persist();
+};
+
+async function sync(){
+  if(!sb)return;
+  try{
+    const {data:{session}}=await sb.auth.getSession();
+    if(!session){$('sync').textContent='Nicht angemeldet.';return}
+    const remote={};
+    for(let from=0;;from+=1000){
+      const {data,error}=await sb.from('diary').select('id,data').order('id').range(from,from+999);
+      if(error)throw error;
+      for(const row of data)remote[row.id]=row.data;
+      if(data.length<1000)break;
+    }
+    for(const [id,x] of Object.entries(remote))if(!items[id]||x.updated>items[id].updated)items[id]=x;
+    const up=Object.values(items).filter(x=>!remote[x.id]||x.updated>remote[x.id].updated).map(x=>({id:x.id,data:x}));
+    if(up.length){const {error}=await sb.from('diary').upsert(up,{onConflict:'user_id,id'});if(error)throw error}
+    save('diary',items);render();
+    $('sync').textContent='Synchronisiert um '+new Date().toLocaleTimeString('de-AT');
+  }catch(err){$('sync').textContent='Sync fehlgeschlagen: '+(err.message||'keine Verbindung')}
+}
+function connect(){
+  const url=$('url').value.trim(),key=$('key').value.trim();
+  if(!url||!key||!window.supabase)return;
+  try{sb=supabase.createClient(url,key);save('cfg',{url,key})}catch(err){$('sync').textContent=err.message}
+}
+$('login').onclick=async()=>{
+  connect();if(!sb){$('sync').textContent='Bitte URL und Key eintragen.';return}
+  const {error}=await sb.auth.signInWithPassword({email:$('mail').value.trim(),password:$('pw').value});
+  if(error){$('sync').textContent='Anmeldung fehlgeschlagen: '+error.message;return}
+  $('pw').value='';sync();
+};
+$('logout').onclick=async()=>{if(sb)await sb.auth.signOut();$('sync').textContent='Abgemeldet.'};
+
+$('exp').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));
+  a.download='essenstagebuch-'+iso(new Date())+'.json';a.click();
+};
+$('imp').onchange=async ev=>{
+  try{
+    for(const x of Object.values(JSON.parse(await ev.target.files[0].text())))
+      if(x.id&&x.name&&x.day&&(!items[x.id]||x.updated>items[x.id].updated))items[x.id]=x;
+    persist();
+  }catch{alert('Die Datei konnte nicht gelesen werden.')}
+};
+const shift=n=>{const d=new Date($('day').value+'T12:00');d.setDate(d.getDate()+n);$('day').value=iso(d);render()};
+$('prev').onclick=()=>shift(-1);$('next').onclick=()=>shift(1);
+$('day').onchange=()=>{if(!$('day').value)$('day').value=iso(new Date());render()};
+$('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+$('day').value=iso(new Date());
+const cfg=load('cfg',null);if(cfg){$('url').value=cfg.url;$('key').value=cfg.key}
+render();connect();sync();
+</script>
+</body>
+</html>
