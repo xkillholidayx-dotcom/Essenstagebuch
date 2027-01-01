@@ -6,25 +6,39 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Essenstagebuch</title>
 <style>
-:root{color-scheme:light;--bg:#eef2ec;--card:#fff;--ink:#17261c;--mut:#5d6d62;--line:#d3ddd3;--acc:#1f6b45;--on:#fff}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101a14;--card:#18251d;--ink:#e8f0e9;--mut:#9db0a2;--line:#2c3d32;--acc:#7fd0a2;--on:#0d2417}}
-*{box-sizing:border-box}
-body{margin:0 auto;max-width:560px;padding:calc(12px + env(safe-area-inset-top)) 14px 40px;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
-header,.row{display:flex;gap:8px;align-items:center}
-header input{flex:1;text-align:center}
-input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+:root{color-scheme:light;--bg:#eef2ec;--card:#fff;--field:#f5f8f4;--ink:#17261c;--mut:#55665a;--line:#d3ddd3;--acc:#1f6b45;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1913;--card:#18251d;--field:#213127;--ink:#e8f0e9;--mut:#a3b6a8;--line:#31443a;--acc:#7fd0a2;--on:#0d2417}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;max-width:560px;padding:calc(12px + env(safe-area-inset-top)) 14px calc(40px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:17px/1.4 ui-rounded,system-ui,sans-serif}
+header,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header{flex-wrap:nowrap}
+header input{flex:1;text-align:center;font-weight:600}
+header button{width:52px;font-size:1.6rem;padding:0}
+input,select,button{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:48px;min-width:0}
 input,select{width:100%}
-button{cursor:pointer}
-button.p{background:var(--acc);color:var(--on);border-color:var(--acc);white-space:nowrap}
-.total{font-size:3rem;font-weight:700;margin:16px 0 0;color:var(--acc)}
+input[type=date]{-webkit-appearance:none;appearance:none}
+.row>input,.row>select{flex:1 1 40%;width:auto}
+.row>button{flex:1 1 30%}
+button{cursor:pointer;font-weight:600;touch-action:manipulation}
+button:active{transform:scale(.97)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+button.p{background:var(--acc);color:var(--on);border-color:var(--acc)}
+#ing{width:100%}
+.total{font-size:3.4rem;font-weight:800;text-align:center;margin:16px 0 0;color:var(--acc);font-variant-numeric:tabular-nums}
+#macros,#goal{text-align:center}
+#goal{margin:12px 0 4px;padding:12px;border-radius:14px;background:var(--card);font-weight:600}
 .mut{color:var(--mut);font-size:.9rem}
-h2{font-size:1rem;margin:20px 0 4px;display:flex;justify-content:space-between}
+h2{font-size:1.05rem;margin:18px 4px 6px;display:flex;justify-content:space-between}
 ul{list-style:none;margin:0;padding:0}
 li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+li:last-child{border-bottom:0}
 li span{flex:1;overflow-wrap:anywhere}
-details{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
-details>*+*{margin-top:8px}
-#reader{margin-top:8px}
+li button{flex:none;min-width:48px}
+#list ul{background:var(--card);border-radius:14px;padding:0 12px}
+details{margin-top:14px;background:var(--card);border-radius:16px;padding:0 14px}
+details[open]{padding-bottom:14px}
+details>*+*{margin-top:10px}
+summary{font-weight:700;padding:15px 0;cursor:pointer}
 </style>
 </head>
 <body>
